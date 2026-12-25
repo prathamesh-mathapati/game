@@ -1,0 +1,1910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SUBMARINE ABYSS 3D: REALISTIC OCEAN &amp; ENEMY PILOTS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #041524;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-tech { font-family: 'Rajdhani', sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+
+    .tac-glass {
+      background: rgba(6, 18, 34, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    #damageVignette {
+      position: fixed; inset: 0; pointer-events: none; z-index: 15;
+      background: radial-gradient(circle at center, transparent 48%, rgba(220, 38, 38, 0.65) 100%);
+      opacity: 0; transition: opacity 0.12s ease-out;
+    }
+
+    #depthOverlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5;
+      background: radial-gradient(circle at 50% 25%, rgba(14, 165, 233, 0.06) 0%, rgba(2, 16, 32, 0.48) 100%);
+      opacity: 0; transition: opacity 0.35s ease;
+    }
+
+    .keycap {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 8px; border-radius: 8px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      color: #cbd5e1; font-size: 11px; font-weight: 700;
+      transition: all 0.1s ease;
+    }
+    .keycap kbd {
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc; border-radius: 5px;
+      padding: 1px 5px; font-size: 10px; font-weight: 900;
+      font-family: 'Rajdhani', sans-serif;
+    }
+    .keycap.active {
+      background: rgba(14, 165, 233, 0.38);
+      border-color: #38bdf8; color: #ffffff;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.75);
+      transform: translateY(-1px) scale(1.04);
+    }
+    .keycap.active kbd {
+      background: #38bdf8; color: #020617; border-color: #e0f2fe;
+    }
+
+    @keyframes toastAnim {
+      0% { transform: translate(-50%, -14px) scale(0.88); opacity: 0; }
+      15% { transform: translate(-50%, 0) scale(1.04); opacity: 1; }
+      82% { transform: translate(-50%, 0) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, -12px) scale(0.95); opacity: 0; }
+    }
+    .toast-pop { animation: toastAnim 2.1s ease forwards; }
+  </style>
+</head>
+<body class="relative text-white">
+  <!-- 3D WebGL Canvas -->
+  <div id="canvasContainer" class="fixed inset-0 z-0"></div>
+  <div id="depthOverlay"></div>
+  <div id="damageVignette"></div>
+
+  <!-- Top HUD -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+    <!-- Top-Left: Score, Hull HP, Enemy Counter, Live Marine Scanner -->
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+      <div class="tac-glass rounded-2xl px-3.5 py-2 flex items-center gap-3.5">
+        <div>
+          <div class="text-[9px] font-bold tracking-widest text-sky-300/75 uppercase">Score</div>
+          <div id="hudScore" class="font-tech text-2xl font-bold text-amber-300 leading-none tabular-nums">0</div>
+        </div>
+        <div class="h-8 w-px bg-sky-400/20"></div>
+        <div class="min-w-[115px]">
+          <div class="flex justify-between text-[9px] font-bold tracking-widest uppercase mb-1">
+            <span class="text-sky-300/80">Hull HP</span>
+            <span id="hudHpText" class="text-emerald-300 tabular-nums">100%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900/90 rounded-full overflow-hidden border border-sky-500/30">
+            <div id="hudHpBar" class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-150" style="width: 100%;"></div>
+          </div>
+        </div>
+        <div class="h-8 w-px bg-sky-400/20"></div>
+        <div>
+          <div class="text-[9px] font-bold tracking-widest text-rose-300/80 uppercase">Enemy Pilots</div>
+          <div class="font-tech text-lg font-bold leading-none tabular-nums">
+            <span id="hudEnemiesActive" class="text-rose-400">4</span>
+            <span class="text-xs text-slate-400 font-semibold">ACT</span>
+            <span class="text-slate-600 mx-0.5">/</span>
+            <span id="hudEnemiesDown" class="text-emerald-300">0</span>
+            <span class="text-xs text-slate-400 font-semibold">DOWN</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zone Badge -->
+      <div class="tac-glass rounded-2xl px-3 py-2 flex items-center gap-2 border-sky-400/35">
+        <span id="zoneIcon" class="text-base">☀️</span>
+        <div>
+          <div class="text-[9px] font-bold tracking-widest text-sky-300/70 uppercase">Depth Zone</div>
+          <div id="zoneName" class="font-tech text-sm font-bold text-amber-300 tracking-wider leading-none">SURFACE OCEAN</div>
+        </div>
+      </div>
+
+      <!-- Live Marine & Hostile Scanner -->
+      <div id="scannerBox" class="tac-glass rounded-2xl px-3 py-2 flex items-center gap-2 border-cyan-400/45 transition-colors">
+        <span id="scannerIcon" class="text-sm animate-pulse">🔍</span>
+        <div>
+          <div id="scannerLabel" class="text-[9px] font-bold tracking-widest text-cyan-300/75 uppercase">Live Marine Scanner</div>
+          <div id="scannerText" class="font-tech text-sm font-bold text-cyan-200 tracking-wider leading-none">SCANNING WATERS...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top-Right: Mode Toggle, Camera Toggle, Audio Mute -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="btnMode" class="tac-glass hover:bg-sky-900/75 rounded-xl px-3.5 py-2.5 flex items-center gap-2 text-xs font-extrabold tracking-wider uppercase transition active:scale-95 border-emerald-400/50 text-emerald-300">
+        <span id="modeDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span id="modeLabel">🤖 AI AUTO-PILOT [TAB]</span>
+      </button>
+
+      <button id="btnCam" class="tac-glass hover:bg-sky-900/75 rounded-xl px-3.5 py-2.5 text-xs font-extrabold text-sky-200 tracking-wider uppercase transition active:scale-95">
+        🎥 CAM [C]: CHASE
+      </button>
+
+      <button id="btnMute" title="Toggle Audio" class="tac-glass hover:bg-sky-900/75 rounded-xl p-2.5 text-sky-200 transition active:scale-95">
+        <svg id="iconSoundOn" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"></path>
+        </svg>
+        <svg id="iconSoundOff" class="w-4 h-4 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Right Side: Live Depth Gauge + Holdable Surface / Dive Buttons -->
+  <aside class="fixed right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-end gap-2 pointer-events-auto">
+    <button id="btnSurface" class="tac-glass hover:bg-sky-800/80 active:bg-sky-500/50 rounded-xl px-3 py-2 text-[11px] font-extrabold text-amber-300 tracking-wide border-amber-400/40 transition">
+      ▲ ऊपर / SURFACE (E)
+    </button>
+
+    <div class="tac-glass rounded-2xl px-3 py-3 flex items-center gap-2.5">
+      <div class="flex flex-col justify-between h-36 text-[9px] font-bold tracking-wider text-right">
+        <span class="text-amber-300">0m SURFACE</span>
+        <span class="text-cyan-300">-20m REEF</span>
+        <span class="text-fuchsia-300">-65m CAVERN</span>
+      </div>
+      <div class="relative w-2.5 h-36 bg-gradient-to-b from-sky-400 via-cyan-700 to-slate-950 rounded-full border border-sky-300/40">
+        <div id="depthMarker" class="absolute -left-1.5 w-5 h-2 rounded-full bg-amber-300 shadow-[0_0_10px_#fbbf24] transition-all duration-75" style="top: 0%;"></div>
+      </div>
+    </div>
+
+    <div class="tac-glass rounded-xl px-3 py-1 text-center min-w-[78px]">
+      <div id="hudDepth" class="font-tech text-lg font-bold text-cyan-200 leading-none tabular-nums">0m</div>
+    </div>
+
+    <button id="btnDive" class="tac-glass hover:bg-sky-800/80 active:bg-sky-500/50 rounded-xl px-3 py-2 text-[11px] font-extrabold text-cyan-300 tracking-wide border-cyan-400/40 transition">
+      ▼ नीचे / DIVE (Q)
+    </button>
+  </aside>
+
+  <!-- Kill Feed / Event Toast -->
+  <div id="eventToast" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden">
+    <div class="tac-glass rounded-2xl px-5 py-2 border-amber-400/60 shadow-[0_0_24px_rgba(251,191,36,0.28)]">
+      <div id="toastText" class="font-tech text-lg font-bold text-amber-300 tracking-wider uppercase">💥 ENEMY PILOT DOWN! +250</div>
+    </div>
+  </div>
+
+  <!-- Always-Visible Hindi + English Live Keycap Controls Bar (Bottom Center) -->
+  <footer class="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-20 pointer-events-none max-w-[98vw]">
+    <div class="tac-glass rounded-2xl px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
+      <div id="kcWS" class="keycap"><kbd>W/S</kbd> <span>आगे/पीछे</span></div>
+      <div id="kcAD" class="keycap"><kbd>A/D</kbd> <span>बाएं/दाएं</span></div>
+      <div id="kcE" class="keycap"><kbd>E</kbd> <span>ऊपर/बाहर (Surface)</span></div>
+      <div id="kcQ" class="keycap"><kbd>Q</kbd> <span>नीचे/अंदर (Dive)</span></div>
+      <div id="kcFire" class="keycap"><kbd>SPACE / CLICK</kbd> <span>फायर</span></div>
+      <div id="kcShift" class="keycap"><kbd>SHIFT</kbd> <span>बूस्ट</span></div>
+      <div id="kcC" class="keycap"><kbd>C</kbd> <span>कैमरा</span></div>
+      <div id="kcTab" class="keycap"><kbd>TAB</kbd> <span>AI मोड</span></div>
+    </div>
+  </footer>
+
+  <!-- Clean Translucent Start Overlay over Live 3D Background -->
+  <div id="startOverlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/35 backdrop-blur-[3px] transition-opacity duration-300">
+    <div class="tac-glass rounded-3xl max-w-lg w-full p-7 sm:p-8 text-center border-sky-400/45 shadow-[0_0_50px_rgba(14,165,233,0.2)]">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/45 text-rose-200 text-[10px] font-extrabold tracking-[0.2em] uppercase mb-3">
+        🌊 60 FPS AAA 3D • 4 Rogue Enemy Pilots
+      </div>
+      <h1 class="font-tech text-4xl sm:text-5xl font-bold tracking-wide text-white leading-none mb-1.5">
+        SUBMARINE <span class="text-amber-400">ABYSS</span> 3D
+      </h1>
+      <div class="text-xs font-black tracking-[0.22em] text-sky-300 uppercase mb-3">Realistic Ocean &amp; Enemy Pilots</div>
+      <p class="text-sm text-slate-200/90 font-medium mb-6 leading-relaxed">
+        Dive from sunlit tropical islands down into the volcanic underground cavern. Outsmart 4 Rogue Enemy Pilot Mini-Subs, dodge Micro-Torpedoes, and swim alongside Great White Sharks, a 30m Blue Whale, Dolphins, and Deep-Sea Monsters!
+      </p>
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button id="btnStartAI" class="flex-1 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-slate-950 font-tech text-lg font-bold tracking-wider shadow-lg shadow-cyan-500/25 transition active:scale-95">
+          ▶ WATCH AI PLAY (YouTube)
+        </button>
+        <button id="btnStartManual" class="flex-1 py-3.5 px-4 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-sky-400/50 text-white font-tech text-lg font-bold tracking-wider shadow-lg transition active:scale-95">
+          ⚓ PLAY NOW
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    //  SUBMARINE ABYSS 3D: REALISTIC OCEAN & ENEMY PILOTS
+    //  Self-Contained 60 FPS Three.js r128 + Web Audio API Engine
+    // =========================================================================
+    (function () {
+      const container = document.getElementById('canvasContainer');
+      const depthOverlay = document.getElementById('depthOverlay');
+      const damageVignette = document.getElementById('damageVignette');
+
+      // HUD References
+      const hudScore = document.getElementById('hudScore');
+      const hudHpText = document.getElementById('hudHpText');
+      const hudHpBar = document.getElementById('hudHpBar');
+      const hudEnemiesActive = document.getElementById('hudEnemiesActive');
+      const hudEnemiesDown = document.getElementById('hudEnemiesDown');
+      const zoneIcon = document.getElementById('zoneIcon');
+      const zoneName = document.getElementById('zoneName');
+      const scannerBox = document.getElementById('scannerBox');
+      const scannerIcon = document.getElementById('scannerIcon');
+      const scannerLabel = document.getElementById('scannerLabel');
+      const scannerText = document.getElementById('scannerText');
+      const depthMarker = document.getElementById('depthMarker');
+      const hudDepth = document.getElementById('hudDepth');
+      const btnMode = document.getElementById('btnMode');
+      const modeDot = document.getElementById('modeDot');
+      const modeLabel = document.getElementById('modeLabel');
+      const btnCam = document.getElementById('btnCam');
+      const btnMute = document.getElementById('btnMute');
+      const iconSoundOn = document.getElementById('iconSoundOn');
+      const iconSoundOff = document.getElementById('iconSoundOff');
+      const btnSurface = document.getElementById('btnSurface');
+      const btnDive = document.getElementById('btnDive');
+      const eventToast = document.getElementById('eventToast');
+      const toastText = document.getElementById('toastText');
+      const startOverlay = document.getElementById('startOverlay');
+      const btnStartAI = document.getElementById('btnStartAI');
+      const btnStartManual = document.getElementById('btnStartManual');
+
+      // Keycap references
+      const kc = {
+        ws: document.getElementById('kcWS'),
+        ad: document.getElementById('kcAD'),
+        e: document.getElementById('kcE'),
+        q: document.getElementById('kcQ'),
+        fire: document.getElementById('kcFire'),
+        shift: document.getElementById('kcShift'),
+        c: document.getElementById('kcC'),
+        tab: document.getElementById('kcTab')
+      };
+
+      // =======================================================================
+      //  1. Procedural Web Audio API Sound Engine
+      // =======================================================================
+      const Sound = {
+        ctx: null, muted: false, started: false,
+        humOsc: null, humGain: null, ambGain: null,
+        sonarTimer: 4.5, whaleTimer: 11.0,
+
+        init() {
+          if (this.started) {
+            if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+            return;
+          }
+          try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            this.ctx = new AC();
+            this.started = true;
+
+            // Submarine engine hum
+            this.humOsc = this.ctx.createOscillator();
+            this.humGain = this.ctx.createGain();
+            const lp = this.ctx.createBiquadFilter();
+            lp.type = 'lowpass'; lp.frequency.value = 180;
+            this.humOsc.type = 'sawtooth';
+            this.humOsc.frequency.value = 44;
+            this.humGain.gain.value = 0;
+            this.humOsc.connect(lp); lp.connect(this.humGain); this.humGain.connect(this.ctx.destination);
+            this.humOsc.start();
+
+            // Filtered ocean ambience noise
+            const len = this.ctx.sampleRate * 2;
+            const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            let last = 0;
+            for (let i = 0; i < len; i++) {
+              const w = Math.random() * 2 - 1;
+              data[i] = (last + 0.025 * w) / 1.025;
+              last = data[i];
+              data[i] *= 2.0;
+            }
+            const src = this.ctx.createBufferSource();
+            src.buffer = buf; src.loop = true;
+            const ambLp = this.ctx.createBiquadFilter();
+            ambLp.type = 'lowpass'; ambLp.frequency.value = 280;
+            this.ambGain = this.ctx.createGain();
+            this.ambGain.gain.value = 0;
+            src.connect(ambLp); ambLp.connect(this.ambGain); this.ambGain.connect(this.ctx.destination);
+            src.start();
+          } catch (e) {}
+        },
+
+        update(dt, active, speedRatio, underwater) {
+          if (!this.started || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          if (this.muted || !active) {
+            this.humGain.gain.setTargetAtTime(0, t, 0.1);
+            this.ambGain.gain.setTargetAtTime(0, t, 0.1);
+            return;
+          }
+          this.humOsc.frequency.setTargetAtTime(42 + speedRatio * 52, t, 0.08);
+          this.humGain.gain.setTargetAtTime(0.018 + speedRatio * 0.025, t, 0.08);
+          this.ambGain.gain.setTargetAtTime(underwater ? 0.042 : 0.03, t, 0.15);
+
+          if (underwater) {
+            this.sonarTimer -= dt;
+            if (this.sonarTimer <= 0) {
+              this.sonarTimer = 6.0 + Math.random() * 3.5;
+              this.playSonar();
+            }
+            this.whaleTimer -= dt;
+            if (this.whaleTimer <= 0) {
+              this.whaleTimer = 15 + Math.random() * 10;
+              this.playWhaleCall();
+            }
+          }
+        },
+
+        playSonar() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1180, t);
+          g.gain.setValueAtTime(0.03, t);
+          g.gain.exponentialRampToValueAtTime(0.0005, t + 0.85);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 0.88);
+        },
+
+        playWhaleCall() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          const lp = this.ctx.createBiquadFilter();
+          lp.type = 'lowpass'; lp.frequency.value = 300;
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(145, t);
+          osc.frequency.exponentialRampToValueAtTime(92, t + 1.2);
+          osc.frequency.exponentialRampToValueAtTime(115, t + 2.0);
+          osc.frequency.exponentialRampToValueAtTime(66, t + 3.1);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.05, t + 0.45);
+          g.gain.exponentialRampToValueAtTime(0.0008, t + 3.2);
+          osc.connect(lp); lp.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 3.3);
+        },
+
+        playPlayerTorpedo() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(640, t);
+          osc.frequency.exponentialRampToValueAtTime(140, t + 0.16);
+          g.gain.setValueAtTime(0.09, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 0.2);
+        },
+
+        playEnemyTorpedo() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(340, t);
+          osc.frequency.exponentialRampToValueAtTime(95, t + 0.18);
+          g.gain.setValueAtTime(0.055, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 0.22);
+        },
+
+        playImpact() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(140, t);
+          osc.frequency.exponentialRampToValueAtTime(34, t + 0.22);
+          g.gain.setValueAtTime(0.14, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 0.26);
+        },
+
+        playExplosion() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(120, t);
+          osc.frequency.exponentialRampToValueAtTime(22, t + 0.45);
+          g.gain.setValueAtTime(0.16, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+          osc.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 0.5);
+        },
+
+        playChime() {
+          if (this.muted || !this.ctx) return;
+          const t = this.ctx.currentTime;
+          [587.33, 880, 1174.66].forEach((f, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, t + i * 0.055);
+            g.gain.setValueAtTime(0.075, t + i * 0.055);
+            g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.055 + 0.24);
+            osc.connect(g); g.connect(this.ctx.destination);
+            osc.start(t + i * 0.055); osc.stop(t + i * 0.055 + 0.26);
+          });
+        },
+
+        toggleMute() {
+          this.muted = !this.muted;
+          iconSoundOn.classList.toggle('hidden', this.muted);
+          iconSoundOff.classList.toggle('hidden', !this.muted);
+        }
+      };
+
+      // =======================================================================
+      //  2. Three.js Scene, ACESFilmic Renderer & Procedural PBR Textures
+      // =======================================================================
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x63c5ee);
+      scene.fog = new THREE.FogExp2(0x7fd2f2, 0.0034);
+
+      const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.4, 540);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      container.appendChild(renderer.domElement);
+
+      const hemiLight = new THREE.HemisphereLight(0xdff6ff, 0x0a3b52, 0.95);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfff3d1, 1.38);
+      sunLight.position.set(90, 120, 70);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 15;
+      sunLight.shadow.camera.far = 360;
+      const sd = 125;
+      sunLight.shadow.camera.left = -sd; sunLight.shadow.camera.right = sd;
+      sunLight.shadow.camera.top = sd; sunLight.shadow.camera.bottom = -sd;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+      scene.add(sunLight.target);
+
+      // Procedural Textures
+      function createHullTexture(baseHex, stripeHex) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const g = c.getContext('2d');
+        g.fillStyle = baseHex; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 600; i++) {
+          g.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+          g.fillRect(Math.random() * 256, Math.random() * 256, 18, 2);
+        }
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+        for (let y = 0; y < 256; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
+        for (let x = 0; x < 256; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke(); }
+        g.fillStyle = stripeHex; g.fillRect(0, 114, 256, 26);
+        g.fillStyle = 'rgba(255,255,255,0.3)';
+        for (let y = 8; y < 256; y += 64) {
+          for (let x = 8; x < 256; x += 16) { g.beginPath(); g.arc(x, y, 1.8, 0, Math.PI * 2); g.fill(); }
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function createBasaltTexture() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const g = c.getContext('2d');
+        g.fillStyle = '#1e293b'; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 1200; i++) {
+          const v = 22 + Math.floor(Math.random() * 35);
+          g.fillStyle = `rgb(${v},${v + 6},${v + 14})`;
+          g.fillRect(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 10, 4 + Math.random() * 10);
+        }
+        const map = new THREE.CanvasTexture(c);
+        map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 3);
+        return { map, bumpMap: map };
+      }
+
+      function createCausticTexture() {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const g = c.getContext('2d');
+        g.fillStyle = '#cfa96e'; g.fillRect(0, 0, 256, 256);
+        g.strokeStyle = 'rgba(186, 230, 253, 0.35)'; g.lineWidth = 3;
+        for (let i = 0; i < 24; i++) {
+          g.beginPath();
+          g.ellipse(Math.random() * 256, Math.random() * 256, 18 + Math.random() * 28, 12 + Math.random() * 20, Math.random() * 3, 0, Math.PI * 2);
+          g.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(16, 16);
+        return tex;
+      }
+
+      const basaltTex = createBasaltTexture();
+      const causticTex = createCausticTexture();
+      const playerHullTex = createHullTexture('#d99b1e', '#1e293b');
+      const enemyHullTex = createHullTexture('#181c24', '#dc2626');
+
+      // =======================================================================
+      //  3. World: Surface Ocean, Islands, Coral Reef & Underground Cavern
+      // =======================================================================
+      const OCEAN_SIZE = 440;
+      const SINKHOLE_RADIUS = 38;
+
+      // Sun, Clouds & Flying Seagulls
+      const sunDisc = new THREE.Mesh(new THREE.SphereGeometry(14, 16, 16), new THREE.MeshBasicMaterial({ color: 0xfff8d6 }));
+      sunDisc.position.set(170, 145, -180);
+      scene.add(sunDisc);
+
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+      const clouds = [];
+      for (let i = 0; i < 14; i++) {
+        const cg = new THREE.Group();
+        for (let j = 0; j < 3; j++) {
+          const p = new THREE.Mesh(new THREE.SphereGeometry(5 + Math.random() * 4, 8, 8), cloudMat);
+          p.position.set((j - 1) * 5.5, Math.random() * 1.5, (Math.random() - 0.5) * 3);
+          p.scale.y = 0.5; cg.add(p);
+        }
+        cg.position.set((Math.random() - 0.5) * 340, 56 + Math.random() * 16, (Math.random() - 0.5) * 340);
+        scene.add(cg); clouds.push(cg);
+      }
+
+      const seagulls = [];
+      const gullMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide });
+      for (let i = 0; i < 8; i++) {
+        const g = new THREE.Group();
+        const wL = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.4), gullMat); wL.position.x = -0.75;
+        const wR = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.4), gullMat); wR.position.x = 0.75;
+        g.add(wL, wR); scene.add(g);
+        seagulls.push({ group: g, wL, wR, angle: i * 0.8, radius: 28 + (i % 3) * 18, y: 15 + (i % 3) * 5, phase: i });
+      }
+
+      // Animated Rippled Ocean Surface
+      const waterGeo = new THREE.PlaneGeometry(OCEAN_SIZE, OCEAN_SIZE, 56, 56);
+      waterGeo.rotateX(-Math.PI / 2);
+      const waterMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0891b2, roughness: 0.14, metalness: 0.12,
+        transparent: true, opacity: 0.68, reflectivity: 0.92, side: THREE.DoubleSide
+      });
+      const oceanMesh = new THREE.Mesh(waterGeo, waterMat);
+      oceanMesh.receiveShadow = true;
+      scene.add(oceanMesh);
+
+      function getWaveHeight(x, z, t) {
+        return Math.sin(x * 0.07 + t * 1.4) * 0.42 + Math.cos(z * 0.08 + t * 1.1) * 0.34;
+      }
+
+      // Coral Reef Shelf with Central Sinkhole to Underground Cavern
+      const shelfGeo = new THREE.RingGeometry(SINKHOLE_RADIUS, OCEAN_SIZE * 0.52, 48, 8);
+      shelfGeo.rotateX(-Math.PI / 2);
+      const shelfMesh = new THREE.Mesh(shelfGeo, new THREE.MeshStandardMaterial({ map: causticTex, roughness: 0.88 }));
+      shelfMesh.position.y = -24;
+      shelfMesh.receiveShadow = true;
+      scene.add(shelfMesh);
+
+      // Underground Cavern Floor (-68m) & Basalt Ceiling (-25m)
+      const cavernFloor = new THREE.Mesh(
+        new THREE.CircleGeometry(155, 40).rotateX(-Math.PI / 2),
+        new THREE.MeshStandardMaterial({ map: basaltTex.map, bumpMap: basaltTex.bumpMap, bumpScale: 0.4, roughness: 0.92 })
+      );
+      cavernFloor.position.y = -68;
+      scene.add(cavernFloor);
+
+      const cavernCeil = new THREE.Mesh(
+        new THREE.RingGeometry(SINKHOLE_RADIUS, 155, 40, 2).rotateX(Math.PI / 2),
+        new THREE.MeshStandardMaterial({ map: basaltTex.map, roughness: 0.95 })
+      );
+      cavernCeil.position.y = -25;
+      scene.add(cavernCeil);
+
+      // Massive Volcanic Basalt Rock Arches & Stalactites
+      const basaltMat = new THREE.MeshStandardMaterial({ map: basaltTex.map, bumpMap: basaltTex.bumpMap, bumpScale: 0.35, roughness: 0.9 });
+      [
+        { x: -45, z: -20, rot: 0.4 }, { x: 48, z: 25, rot: -0.6 },
+        { x: -20, z: 54, rot: 1.2 }, { x: 25, z: -55, rot: -1.1 }
+      ].forEach((a) => {
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(22, 4.5, 8, 18, Math.PI), basaltMat);
+        arch.position.set(a.x, -68, a.z);
+        arch.rotation.y = a.rot;
+        scene.add(arch);
+      });
+
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2;
+        const r = SINKHOLE_RADIUS + 14 + Math.random() * 68;
+        const h = 6 + Math.random() * 11;
+        const stal = new THREE.Mesh(new THREE.ConeGeometry(2.2 + Math.random() * 1.8, h, 7), basaltMat);
+        stal.rotation.x = Math.PI;
+        stal.position.set(Math.cos(ang) * r, -25 - h / 2, Math.sin(ang) * r);
+        scene.add(stal);
+      }
+
+      // Volumetric God Rays (Upper Reef)
+      const rayMat = new THREE.MeshBasicMaterial({ color: 0xbef5ff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false });
+      for (let i = 0; i < 12; i++) {
+        const ray = new THREE.Mesh(new THREE.ConeGeometry(8, 28, 8, 1, true), rayMat);
+        ray.position.set((Math.random() - 0.5) * 160, -11, (Math.random() - 0.5) * 160);
+        ray.rotation.z = 0.18;
+        scene.add(ray);
+      }
+
+      // Coral Formations, Swaying Kelp & Bioluminescent Cavern Crystals
+      const coralCols = [0xe11d48, 0xf97316, 0x9333ea, 0x10b981, 0xeab308];
+      const crystalCols = [0x22d3ee, 0xc084fc, 0x34d399];
+      const kelpList = [];
+      const kelpMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 });
+
+      for (let i = 0; i < 42; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = SINKHOLE_RADIUS + 8 + Math.random() * 75;
+        const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+        const cMat = new THREE.MeshStandardMaterial({ color: coralCols[i % 5], roughness: 0.65 });
+        const coral = new THREE.Mesh(new THREE.DodecahedronGeometry(1.8 + Math.random() * 1.4, 0), cMat);
+        coral.position.set(cx, -23.2, cz);
+        scene.add(coral);
+
+        if (i % 2 === 0) {
+          const k = new THREE.Mesh(new THREE.BoxGeometry(0.45, 7 + Math.random() * 4, 0.2), kelpMat);
+          k.position.set(cx + 2, -20.5, cz - 2);
+          scene.add(k);
+          kelpList.push({ mesh: k, phase: Math.random() * 6.28 });
+        }
+      }
+
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const r = 24 + Math.random() * 68;
+        const col = crystalCols[i % 3];
+        const crMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.85, roughness: 0.18 });
+        const cg = new THREE.Group();
+        for (let k = 0; k < 3; k++) {
+          const sh = new THREE.Mesh(new THREE.OctahedronGeometry(1.1 + Math.random() * 0.8, 0), crMat);
+          sh.scale.set(0.6, 2.4, 0.6);
+          sh.position.set((k - 1) * 1.1, 1.8, (Math.random() - 0.5) * 1.0);
+          sh.rotation.z = (k - 1) * 0.25;
+          cg.add(sh);
+        }
+        cg.position.set(Math.cos(a) * r, -67.5, Math.sin(a) * r);
+        scene.add(cg);
+      }
+
+      // 5 Tropical Palm Islands + Lighthouse on Surface
+      const islands = [];
+      const sandMat = new THREE.MeshStandardMaterial({ color: 0xe6c78a, roughness: 0.92 });
+      const grassMat = new THREE.MeshStandardMaterial({ color: 0x3f8f47, roughness: 0.88 });
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      const palmMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.72, side: THREE.DoubleSide });
+
+      const islandSpecs = [
+        { x: 0, z: -84, r: 17, lh: true },
+        { x: 82, z: 24, r: 14, lh: false },
+        { x: -84, z: -22, r: 15, lh: false },
+        { x: -46, z: 86, r: 13, lh: false },
+        { x: 64, z: -78, r: 12, lh: false }
+      ];
+      islandSpecs.forEach((sp) => {
+        islands.push({ x: sp.x, z: sp.z, r: sp.r + 4 });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.72, sp.r * 1.15, 6, 14), sandMat);
+        base.position.set(sp.x, 0.2, sp.z); base.receiveShadow = true; base.castShadow = true; scene.add(base);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(sp.r * 0.56, sp.r * 0.68, 1.2, 12), grassMat);
+        cap.position.set(sp.x, 3.2, sp.z); scene.add(cap);
+        for (let p = 0; p < 4; p++) {
+          const a = (p / 4) * Math.PI * 2 + 0.3;
+          const px = sp.x + Math.cos(a) * sp.r * 0.36, pz = sp.z + Math.sin(a) * sp.r * 0.36;
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.42, 6, 6), trunkMat);
+          trunk.position.set(px, 6.4, pz); trunk.castShadow = true; scene.add(trunk);
+          for (let f = 0; f < 5; f++) {
+            const frond = new THREE.Mesh(new THREE.ConeGeometry(0.95, 3.6, 4), palmMat);
+            frond.scale.z = 0.22; frond.position.set(px, 9.4, pz);
+            frond.rotation.y = (f / 5) * Math.PI * 2; frond.rotation.x = 1.15; scene.add(frond);
+          }
+        }
+        if (sp.lh) {
+          const lh = new THREE.Group();
+          const wM = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+          const rM = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 });
+          const b1 = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 3.0, 6, 12), wM); b1.position.y = 3;
+          const b2 = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.1, 4.5, 12), rM); b2.position.y = 8.2;
+          const b3 = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 4, 12), wM); b3.position.y = 12.4;
+          const lnt = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.8, 10), new THREE.MeshBasicMaterial({ color: 0xfef08a })); lnt.position.y = 15.2;
+          const rf = new THREE.Mesh(new THREE.ConeGeometry(2.1, 3, 12), rM); rf.position.y = 17.5;
+          lh.add(b1, b2, b3, lnt, rf); lh.position.set(sp.x, 3.8, sp.z); scene.add(lh);
+        }
+      });
+
+      // Marine Snow / Rising Bubbles
+      const snowGeo = new THREE.BufferGeometry();
+      const snowPos = new Float32Array(260 * 3);
+      for (let i = 0; i < 260; i++) {
+        snowPos[i * 3] = (Math.random() - 0.5) * 190;
+        snowPos[i * 3 + 1] = -66 + Math.random() * 64;
+        snowPos[i * 3 + 2] = (Math.random() - 0.5) * 190;
+      }
+      snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+      const marineSnow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xbef5ff, size: 0.42, transparent: true, opacity: 0.48 }));
+      scene.add(marineSnow);
+
+      // =======================================================================
+      //  4. Articulated Player Research Submarine
+      // =======================================================================
+      const subGroup = new THREE.Group();
+      const subHullMat = new THREE.MeshStandardMaterial({ map: playerHullTex, bumpMap: playerHullTex, bumpScale: 0.08, metalness: 0.62, roughness: 0.32 });
+      const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.3 });
+      const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x7dd3fc, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.45 });
+
+      const subBody = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 5.2, 20).rotateX(Math.PI / 2), subHullMat);
+      subBody.castShadow = true; subGroup.add(subBody);
+      const subTailCap = new THREE.Mesh(new THREE.ConeGeometry(1.55, 2.2, 20).rotateX(-Math.PI / 2), subHullMat);
+      subTailCap.position.z = -3.7; subGroup.add(subTailCap);
+      const cockpitDome = new THREE.Mesh(new THREE.SphereGeometry(1.52, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(Math.PI / 2), glassMat);
+      cockpitDome.position.z = 2.6; subGroup.add(cockpitDome);
+
+      // Pilot inside cockpit
+      const pilotHead = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
+      pilotHead.position.set(0, 0.2, 2.7);
+      const pilotVisor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.25), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      pilotVisor.position.set(0, 0.22, 3.02);
+      subGroup.add(pilotHead, pilotVisor);
+
+      // Conning Tower + Rotating Radar Mast + Blinking Nav Strobes
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.5, 2.2), subHullMat);
+      tower.position.set(0, 1.85, 0.3); tower.castShadow = true; subGroup.add(tower);
+      const radarMast = new THREE.Group();
+      radarMast.position.set(0, 2.85, 0.3);
+      radarMast.add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.7, 8), darkMetalMat));
+      const radarBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 0.16), darkMetalMat);
+      radarBar.position.y = 0.35; radarMast.add(radarBar);
+      subGroup.add(radarMast);
+
+      const strobeL = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      strobeL.position.set(-0.62, 2.35, 0.8);
+      const strobeR = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+      strobeR.position.set(0.62, 2.35, 0.8);
+      subGroup.add(strobeL, strobeR);
+
+      // Articulated Dive Planes & Turning Rudder
+      const divePlaneL = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.75), darkMetalMat);
+      divePlaneL.position.set(-1.95, 0.1, 1.2);
+      const divePlaneR = divePlaneL.clone(); divePlaneR.position.x = 1.95;
+      const rudderPivot = new THREE.Group();
+      rudderPivot.position.set(0, 0, -4.6);
+      rudderPivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.3, 1.1), darkMetalMat));
+      subGroup.add(divePlaneL, divePlaneR, rudderPivot);
+
+      // Twin Counter-Rotating Propellers
+      const propA = new THREE.Group(); propA.position.set(0, 0, -4.95);
+      const propB = new THREE.Group(); propB.position.set(0, 0, -5.2);
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8, roughness: 0.2 });
+      for (let i = 0; i < 4; i++) {
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.15, 0.06), bladeMat);
+        b1.rotation.z = (i / 4) * Math.PI * 2; propA.add(b1);
+        const b2 = b1.clone(); b2.scale.setScalar(0.85); propB.add(b2);
+      }
+      subGroup.add(propA, propB);
+
+      // Dual Volumetric Headlights (Auto-brighten in deeper water)
+      const headLight = new THREE.SpotLight(0xdff6ff, 0.4, 95, Math.PI / 4.5, 0.55, 1.2);
+      headLight.position.set(0, 0.2, 3.6);
+      headLight.target.position.set(0, -1, 24);
+      subGroup.add(headLight, headLight.target);
+
+      const coneMat = new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.04, side: THREE.DoubleSide, depthWrite: false });
+      const beamL = new THREE.Mesh(new THREE.ConeGeometry(3.4, 18, 12, 1, true).rotateX(-Math.PI / 2), coneMat);
+      beamL.position.set(-0.75, -0.3, 12.2);
+      const beamR = beamL.clone(); beamR.position.x = 0.75;
+      subGroup.add(beamL, beamR);
+
+      scene.add(subGroup);
+
+      // =======================================================================
+      //  5. 4 Rogue Enemy Pilot Mini-Submarines ("Chhote-Mote Enemies")
+      // =======================================================================
+      const enemySubs = [];
+      const enemyTorpedoes = [];
+      const enemyHullMat = new THREE.MeshStandardMaterial({ map: enemyHullTex, metalness: 0.72, roughness: 0.28 });
+      const enemyTrimMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.5, roughness: 0.35 });
+      const enemyGlassMat = new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, emissive: 0x881337, emissiveIntensity: 0.35, roughness: 0.1, transparent: true, opacity: 0.58 });
+      const enemyPilotMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.4 });
+      const enemyVisorMat = new THREE.MeshBasicMaterial({ color: 0xff2a55 });
+
+      function createHealthSprite() {
+        const c = document.createElement('canvas'); c.width = 128; c.height = 24;
+        const tex = new THREE.CanvasTexture(c);
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+        const sp = new THREE.Sprite(mat);
+        sp.scale.set(4.2, 0.78, 1);
+        sp.position.set(0, 2.6, 0);
+        sp.visible = false;
+        return { sprite: sp, canvas: c, tex };
+      }
+
+      function updateHealthSprite(hpObj, hp, maxHp) {
+        const g = hpObj.canvas.getContext('2d');
+        g.clearRect(0, 0, 128, 24);
+        g.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        g.fillRect(2, 4, 124, 16);
+        g.strokeStyle = '#ef4444'; g.lineWidth = 2; g.strokeRect(2, 4, 124, 16);
+        g.fillStyle = hp > 1 ? '#f59e0b' : '#ef4444';
+        g.fillRect(5, 7, Math.max(0, (hp / maxHp) * 118), 10);
+        hpObj.tex.needsUpdate = true;
+        hpObj.sprite.visible = hp < maxHp && hp > 0;
+      }
+
+      const enemyZoneSpecs = [
+        { name: 'ROGUE PILOT ALPHA', zone: 'UPPER REEF', baseY: -8,  minY: -12, maxY: -4,  patrolR: 46, angle: 0.4 },
+        { name: 'ROGUE PILOT BRAVO', zone: 'MID REEF',   baseY: -20, minY: -28, maxY: -16, patrolR: 54, angle: 2.1 },
+        { name: 'ROGUE PILOT CHARLIE', zone: 'MID REEF', baseY: -24, minY: -30, maxY: -17, patrolR: 42, angle: 4.2 },
+        { name: 'ROGUE PILOT OMEGA', zone: 'ABYSS CAVE', baseY: -48, minY: -56, maxY: -40, patrolR: 44, angle: 5.5 }
+      ];
+
+      enemyZoneSpecs.forEach((spec, idx) => {
+        const eg = new THREE.Group();
+        const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.82, 3.6, 16).rotateX(Math.PI / 2), enemyHullMat);
+        eg.add(hull);
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55).rotateX(Math.PI / 2), enemyGlassMat);
+        nose.position.z = 1.8; eg.add(nose);
+
+        // Helmeted Enemy Pilot Silhouette inside Canopy
+        const ePilot = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 10), enemyPilotMat);
+        ePilot.position.set(0, 0.12, 1.9);
+        const eVisor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.2), enemyVisorMat);
+        eVisor.position.set(0, 0.15, 2.18);
+        eg.add(ePilot, eVisor);
+
+        // Crimson dorsal fin & twin side thrusters
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 1.4), enemyTrimMat);
+        fin.position.set(0, 1.1, -0.3); eg.add(fin);
+        [-1.18, 1.18].forEach((tx) => {
+          const thr = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 1.5, 10).rotateX(Math.PI / 2), darkMetalMat);
+          thr.position.set(tx, -0.1, -0.5); eg.add(thr);
+          const glow = new THREE.Mesh(new THREE.CircleGeometry(0.24, 8), new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }));
+          glow.position.set(tx, -0.1, -1.26); eg.add(glow);
+        });
+
+        // Front Red Targeting Spotlight Cone
+        const spotMat = new THREE.MeshBasicMaterial({ color: 0xff2a55, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+        const spotCone = new THREE.Mesh(new THREE.ConeGeometry(2.4, 13, 10, 1, true).rotateX(-Math.PI / 2), spotMat);
+        spotCone.position.set(0, 0, 8.6);
+        eg.add(spotCone);
+
+        const hpHud = createHealthSprite();
+        eg.add(hpHud.sprite);
+
+        const sx = Math.cos(spec.angle) * spec.patrolR;
+        const sz = Math.sin(spec.angle) * spec.patrolR;
+        eg.position.set(sx, spec.baseY, sz);
+        scene.add(eg);
+
+        enemySubs.push({
+          ...spec,
+          id: idx,
+          group: eg,
+          spotMat,
+          hpHud,
+          x: sx, y: spec.baseY, z: sz,
+          angle: spec.angle + Math.PI / 2,
+          hp: 2, maxHp: 2,
+          alive: true,
+          respawnTimer: 0,
+          fireCd: 1.8 + idx * 0.6,
+          lockedOn: false
+        });
+      });
+
+      // =======================================================================
+      //  6. Realistic Anatomically-Sculpted 3D Marine Life & Bosses
+      // =======================================================================
+      const scannableCreatures = [];
+      const monsters = [];
+
+      function createSharkSkinTexture(topHex, bellyHex, scars = false) {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+        const g = c.getContext('2d');
+        const grad = g.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.0, topHex); grad.addColorStop(0.5, topHex);
+        grad.addColorStop(0.6, '#94a3b8'); grad.addColorStop(0.68, bellyHex); grad.addColorStop(1.0, bellyHex);
+        g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+        g.strokeStyle = 'rgba(10,15,24,0.85)'; g.lineWidth = 3;
+        for (let i = 0; i < 5; i++) {
+          const gx = 150 + i * 11;
+          g.beginPath(); g.moveTo(gx, 108); g.quadraticCurveTo(gx - 3, 128, gx + 1, 148); g.stroke();
+        }
+        if (scars) {
+          g.strokeStyle = 'rgba(226,232,240,0.45)'; g.lineWidth = 2.5;
+          for (let s = 0; s < 5; s++) {
+            const sx = 120 + Math.random() * 240, sy = 45 + Math.random() * 80;
+            g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + 26, sy + 12); g.stroke();
+          }
+        }
+        return new THREE.CanvasTexture(c);
+      }
+
+      function createWhaleSkinTexture() {
+        const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+        const g = c.getContext('2d');
+        const grad = g.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.0, '#1e3a5f'); grad.addColorStop(0.58, '#335c81');
+        grad.addColorStop(0.75, '#8fb4d1'); grad.addColorStop(1.0, '#cbd5e1');
+        g.fillStyle = grad; g.fillRect(0, 0, 512, 256);
+        g.strokeStyle = 'rgba(15,23,42,0.4)'; g.lineWidth = 2;
+        for (let y = 182; y < 252; y += 7) { g.beginPath(); g.moveTo(20, y); g.lineTo(270, y); g.stroke(); }
+        return new THREE.CanvasTexture(c);
+      }
+
+      function createTropicalFishTexture(baseHex, bandHex, accentHex) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+        const g = c.getContext('2d');
+        g.fillStyle = baseHex; g.fillRect(0, 0, 256, 128);
+        g.fillStyle = bandHex; g.fillRect(58, 0, 28, 128); g.fillRect(132, 0, 34, 128);
+        g.fillStyle = accentHex; g.fillRect(210, 0, 46, 128);
+        return new THREE.CanvasTexture(c);
+      }
+
+      function makeSweptFin(w, h, th = 0.08) {
+        const s = new THREE.Shape();
+        s.moveTo(0, 0); s.quadraticCurveTo(w * 0.35, h * 0.72, -w * 0.45, h);
+        s.quadraticCurveTo(-w * 0.65, h * 0.45, -w * 0.85, 0); s.closePath();
+        const geo = new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: true, bevelThickness: th * 0.25, bevelSize: th * 0.25, bevelSegments: 1 });
+        geo.translate(0, 0, -th / 2); return geo;
+      }
+
+      function makeCrescentTail(h, w, th = 0.08) {
+        const s = new THREE.Shape();
+        s.moveTo(0, 0); s.quadraticCurveTo(-w * 0.3, h * 0.6, -w, h);
+        s.quadraticCurveTo(-w * 0.55, h * 0.35, -w * 0.35, 0);
+        s.quadraticCurveTo(-w * 0.5, -h * 0.3, -w * 0.82, -h * 0.78);
+        s.quadraticCurveTo(-w * 0.25, -h * 0.45, 0, 0);
+        const geo = new THREE.ExtrudeGeometry(s, { depth: th, bevelEnabled: true, bevelThickness: th * 0.2, bevelSize: th * 0.2, bevelSegments: 1 });
+        geo.translate(0, 0, -th / 2); geo.rotateY(Math.PI / 2); return geo;
+      }
+
+      function makeFusiformBody(len, maxR, segs = 14) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) {
+          const u = i / 12;
+          const y = (0.5 - u) * len;
+          const r = u < 0.28 ? maxR * Math.sin((u / 0.28) * (Math.PI / 2)) : maxR * Math.pow(Math.cos(((u - 0.28) / 0.72) * (Math.PI / 2)), 0.85) + 0.04 * maxR;
+          pts.push(new THREE.Vector2(Math.max(0.01, r), y));
+        }
+        return new THREE.LatheGeometry(pts, segs).rotateX(Math.PI / 2);
+      }
+
+      const gwTex = createSharkSkinTexture('#3b4a59', '#eef2f6', false);
+      const megaTex = createSharkSkinTexture('#2b3642', '#dbe4ee', true);
+      const hhTex = createSharkSkinTexture('#5c5b4f', '#e5e7eb', false);
+      const whaleTex = createWhaleSkinTexture();
+      const dolphTex = createSharkSkinTexture('#64748b', '#e2e8f0', false);
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.05 });
+
+      function buildShark(type, scale = 1) {
+        const root = new THREE.Group();
+        const tex = type === 'megalodon' ? megaTex : (type === 'hammerhead' ? hhTex : gwTex);
+        const bMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.36, metalness: 0.14 });
+        const fMat = new THREE.MeshStandardMaterial({ color: type === 'hammerhead' ? 0x525248 : 0x334155, roughness: 0.42 });
+
+        root.add(new THREE.Mesh(makeFusiformBody(6.0, 0.9, 16), bMat));
+        const dFin = new THREE.Mesh(makeSweptFin(1.1, type === 'hammerhead' ? 1.5 : 1.2, 0.12), fMat);
+        dFin.rotation.y = Math.PI / 2; dFin.position.set(0, 0.75, 0.3); root.add(dFin);
+
+        const pGeo = makeSweptFin(1.05, 1.75, 0.09);
+        const pL = new THREE.Mesh(pGeo, fMat); pL.position.set(-0.7, -0.32, 0.9); pL.rotation.set(0.15, Math.PI / 2, 1.28);
+        const pR = new THREE.Mesh(pGeo, fMat); pR.position.set(0.7, -0.32, 0.9); pR.rotation.set(0.15, Math.PI / 2, -1.28);
+        root.add(pL, pR);
+
+        if (type === 'hammerhead') {
+          const ceph = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 0.55), fMat);
+          ceph.position.set(0, 0.05, 2.65);
+          const eL = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), eyeMat); eL.position.set(-1.15, 0.05, 2.72);
+          const eR = eL.clone(); eR.position.x = 1.15;
+          root.add(ceph, eL, eR);
+        } else {
+          const eL = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), eyeMat); eL.position.set(-0.46, 0.14, 2.15);
+          const eR = eL.clone(); eR.position.x = 0.46;
+          root.add(eL, eR);
+        }
+
+        const tailPivot = new THREE.Group(); tailPivot.position.set(0, 0, -2.8);
+        tailPivot.add(new THREE.Mesh(makeCrescentTail(1.5, 1.3, 0.1), fMat));
+        root.add(tailPivot);
+        root.scale.setScalar(scale); scene.add(root);
+        return { group: root, tailPivot };
+      }
+
+      // 3 Great White Sharks + 2 Hammerhead Sharks
+      const sharks = [];
+      for (let i = 0; i < 3; i++) {
+        const o = { name: 'GREAT WHITE SHARK', ...buildShark('greatwhite', 1.15 + i * 0.08), angle: i * 2.1, r: 34 + i * 16, y: -8 - i * 6, spd: 0.2, phase: i, x: 0, z: 0 };
+        sharks.push(o); scannableCreatures.push(o);
+      }
+      for (let i = 0; i < 2; i++) {
+        const o = { name: 'HAMMERHEAD SHARK', ...buildShark('hammerhead', 1.05), angle: i * 3.1 + 0.8, r: 42 + i * 16, y: -12 - i * 7, spd: 0.23, phase: i + 2, x: 0, z: 0 };
+        sharks.push(o); scannableCreatures.push(o);
+      }
+
+      // 1 Giant Megalodon in Cavern
+      const megalodon = { name: 'GIANT MEGALODON', ...buildShark('megalodon', 3.2), x: 42, y: -38, z: 26, angle: 0, patrol: 0, stun: 0, r: 10 };
+      monsters.push(megalodon); scannableCreatures.push(megalodon);
+
+      // 30m Blue Whale + 5 Bottlenose Dolphins
+      function buildCetacean(isWhale) {
+        const root = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ map: isWhale ? whaleTex : dolphTex, roughness: 0.35, metalness: 0.1 });
+        const len = isWhale ? 26 : 3.2, rad = isWhale ? 2.7 : 0.44;
+        root.add(new THREE.Mesh(makeFusiformBody(len, rad, 18), mat));
+        if (!isWhale) {
+          const sn = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.17, 0.6, 8).rotateX(Math.PI / 2), mat);
+          sn.position.set(0, -0.05, len * 0.53); root.add(sn);
+        }
+        const dFin = new THREE.Mesh(makeSweptFin(isWhale ? 1.0 : 0.42, isWhale ? 0.85 : 0.52, isWhale ? 0.2 : 0.06), mat);
+        dFin.rotation.y = Math.PI / 2; dFin.position.set(0, rad * 0.8, isWhale ? -len * 0.22 : 0.05); root.add(dFin);
+        const fGeo = makeSweptFin(isWhale ? 2.0 : 0.36, isWhale ? 4.4 : 0.68, isWhale ? 0.2 : 0.05);
+        const fL = new THREE.Mesh(fGeo, mat); fL.position.set(-rad * 0.8, -rad * 0.28, len * 0.15); fL.rotation.set(0.1, Math.PI / 2, 1.32);
+        const fR = new THREE.Mesh(fGeo, mat); fR.position.set(rad * 0.8, -rad * 0.28, len * 0.15); fR.rotation.set(0.1, Math.PI / 2, -1.32);
+        root.add(fL, fR);
+        const flukePivot = new THREE.Group(); flukePivot.position.set(0, 0, -len * 0.48);
+        const flGeo = makeCrescentTail(isWhale ? 4.4 : 0.66, isWhale ? 2.5 : 0.42, isWhale ? 0.2 : 0.05);
+        flGeo.rotateZ(Math.PI / 2); flukePivot.add(new THREE.Mesh(flGeo, mat));
+        root.add(flukePivot); scene.add(root);
+        return { group: root, flukePivot };
+      }
+
+      const blueWhale = { name: '30m BLUE WHALE', ...buildCetacean(true), angle: 0.4, r: 78, y: -15, spd: 0.075, x: 0, z: 0 };
+      scannableCreatures.push(blueWhale);
+
+      const dolphins = [];
+      let podAngle = 1.2;
+      for (let i = 0; i < 5; i++) {
+        const d = { name: 'BOTTLENOSE DOLPHIN', ...buildCetacean(false), offA: i * 0.14, offR: (i - 2) * 2.5, phase: i * 0.9, x: 0, y: -2.2, z: 0 };
+        dolphins.push(d); if (i === 0) scannableCreatures.push(d);
+      }
+
+      // 36 Silver Tuna, 6 Barracudas, 30 Tropical Reef Fish
+      const tunaList = [];
+      const tunaMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.82, roughness: 0.18 });
+      const tunaBody = makeFusiformBody(1.3, 0.23, 10), tunaTail = makeCrescentTail(0.4, 0.32, 0.03);
+      for (let i = 0; i < 36; i++) {
+        const fg = new THREE.Group(); fg.add(new THREE.Mesh(tunaBody, tunaMat));
+        const tp = new THREE.Group(); tp.position.z = -0.64; tp.add(new THREE.Mesh(tunaTail, tunaMat));
+        fg.add(tp); scene.add(fg);
+        const sc = i % 3;
+        const o = { name: 'SILVER TUNA SCHOOL', group: fg, tail: tp, angle: sc * 2.1 + (Math.random() - 0.5) * 0.45, r: 26 + sc * 18 + (Math.random() - 0.5) * 8, y: -5 - sc * 5 + (Math.random() - 0.5) * 3, spd: 0.28 + sc * 0.03, phase: Math.random() * 6.28, x: 0, z: 0 };
+        tunaList.push(o); if (i < 3) scannableCreatures.push(o);
+      }
+
+      const barracudas = [];
+      const barraMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.86, roughness: 0.16 });
+      const barraBody = makeFusiformBody(2.5, 0.19, 10);
+      for (let i = 0; i < 6; i++) {
+        const bg = new THREE.Group(); bg.add(new THREE.Mesh(barraBody, barraMat));
+        const tp = new THREE.Group(); tp.position.z = -1.24; tp.add(new THREE.Mesh(tunaTail, barraMat));
+        bg.add(tp); scene.add(bg);
+        const o = { name: 'GREAT BARRACUDA', group: bg, tail: tp, angle: i * 1.05, r: 38 + (i % 2) * 16, y: -9 - (i % 3) * 4, spd: 0.32, phase: i, x: 0, z: 0 };
+        barracudas.push(o); if (i === 0) scannableCreatures.push(o);
+      }
+
+      const reefFish = [];
+      const reefSpecs = [
+        { name: 'EMPEROR ANGELFISH', tex: createTropicalFishTexture('#1e3a8a', '#facc15', '#38bdf8') },
+        { name: 'REGAL BLUE TANG', tex: createTropicalFishTexture('#1d4ed8', '#0f172a', '#facc15') },
+        { name: 'YELLOW TANG', tex: createTropicalFishTexture('#eab308', '#facc15', '#fef08a') }
+      ];
+      const flatShape = new THREE.Shape();
+      flatShape.moveTo(0.52, 0); flatShape.quadraticCurveTo(0.15, 0.52, -0.42, 0.32);
+      flatShape.lineTo(-0.52, 0); flatShape.lineTo(-0.42, -0.32); flatShape.quadraticCurveTo(0.15, -0.52, 0.52, 0);
+      const flatGeo = new THREE.ExtrudeGeometry(flatShape, { depth: 0.1, bevelEnabled: false });
+      flatGeo.translate(0, 0, -0.05); flatGeo.rotateY(Math.PI / 2);
+
+      for (let i = 0; i < 30; i++) {
+        const sp = reefSpecs[i % 3];
+        const mat = new THREE.MeshStandardMaterial({ map: sp.tex, roughness: 0.32, metalness: 0.16 });
+        const fg = new THREE.Group(); fg.add(new THREE.Mesh(flatGeo, mat));
+        const tp = new THREE.Group(); tp.position.z = -0.5; tp.add(new THREE.Mesh(makeCrescentTail(0.36, 0.25, 0.02), mat));
+        fg.add(tp); scene.add(fg);
+        const o = { name: sp.name, group: fg, tail: tp, angle: Math.random() * 6.28, r: SINKHOLE_RADIUS + 8 + Math.random() * 44, y: -14 - Math.random() * 6, spd: 0.15 + Math.random() * 0.1, phase: Math.random() * 6.28, x: 0, z: 0 };
+        reefFish.push(o); if (i < 3) scannableCreatures.push(o);
+      }
+
+      // 4 Manta Rays, 4 Sea Turtles, 3 Deep-Sea Anglerfish, 10 Jellyfish
+      const mantaList = [];
+      const mantaMat = new THREE.MeshStandardMaterial({ color: 0x172536, metalness: 0.22, roughness: 0.38, side: THREE.DoubleSide });
+      const mShape = new THREE.Shape();
+      mShape.moveTo(0, 1.3); mShape.quadraticCurveTo(2.3, 0.75, 3.4, -0.2); mShape.quadraticCurveTo(1.7, -1.1, 0, -1.3); mShape.closePath();
+      const mGeo = new THREE.ExtrudeGeometry(mShape, { depth: 0.14, bevelEnabled: false }).rotateX(Math.PI / 2);
+      for (let i = 0; i < 4; i++) {
+        const mg = new THREE.Group();
+        const wL = new THREE.Mesh(mGeo, mantaMat); wL.scale.x = -1;
+        const wR = new THREE.Mesh(mGeo, mantaMat);
+        const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.01, 4.2, 5).rotateX(Math.PI / 2), mantaMat); whip.position.z = -3.2;
+        mg.add(wL, wR, whip); scene.add(mg);
+        const o = { name: 'GIANT MANTA RAY', group: mg, wL, wR, angle: i * 1.57, r: 30 + i * 13, y: -8 - i * 3, spd: 0.16, phase: i, x: 0, z: 0 };
+        mantaList.push(o); if (i === 0) scannableCreatures.push(o);
+      }
+
+      const turtleList = [];
+      const tShellMat = new THREE.MeshStandardMaterial({ color: 0x365314, roughness: 0.55 });
+      const tSkinMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.7 });
+      for (let i = 0; i < 4; i++) {
+        const tg = new THREE.Group();
+        const sh = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), tShellMat); sh.scale.set(1, 0.42, 1.3);
+        const hd = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 8), tSkinMat); hd.position.set(0, 0.1, 1.48);
+        const fL = new THREE.Mesh(makeSweptFin(0.42, 1.3, 0.07), tSkinMat); fL.position.set(-0.92, -0.05, 0.6); fL.rotation.set(0, Math.PI / 2, 1.3);
+        const fR = new THREE.Mesh(makeSweptFin(0.42, 1.3, 0.07), tSkinMat); fR.position.set(0.92, -0.05, 0.6); fR.rotation.set(0, Math.PI / 2, -1.3);
+        tg.add(sh, hd, fL, fR); scene.add(tg);
+        const o = { name: 'GREEN SEA TURTLE', group: tg, fL, fR, angle: i * 1.6, r: 22 + i * 12, y: -5 - i * 3.5, spd: 0.12, x: 0, z: 0 };
+        turtleList.push(o); if (i === 0) scannableCreatures.push(o);
+      }
+
+      const anglerList = [];
+      const angMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, roughness: 0.75 });
+      for (let i = 0; i < 3; i++) {
+        const ag = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 8), angMat); body.scale.set(0.95, 0.9, 1.2);
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 5), angMat); rod.position.set(0, 0.85, 0.9); rod.rotation.x = 0.7;
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshBasicMaterial({ color: 0x67e8f9 })); orb.position.set(0, 1.25, 1.48);
+        ag.add(body, rod, orb); scene.add(ag);
+        const o = { name: 'DEEP-SEA ANGLERFISH', group: ag, angle: i * 2.1, r: 28 + i * 14, y: -42 - i * 6, spd: 0.11, phase: i, x: 0, z: 0 };
+        anglerList.push(o); scannableCreatures.push(o);
+      }
+
+      const jellyList = [];
+      const jfCols = [0x38bdf8, 0xc084fc, 0xf472b6];
+      for (let i = 0; i < 10; i++) {
+        const col = jfCols[i % 3];
+        const jg = new THREE.Group();
+        jg.add(new THREE.Mesh(
+          new THREE.SphereGeometry(1.25, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.5, roughness: 0.15, transparent: true, opacity: 0.62 })
+        ));
+        for (let k = 0; k < 4; k++) {
+          const tn = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.015, 2.5, 5), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.65 }));
+          tn.position.set(Math.cos(k * 1.57) * 0.45, -1.25, Math.sin(k * 1.57) * 0.45); jg.add(tn);
+        }
+        const a = (i / 10) * Math.PI * 2;
+        const jx = Math.cos(a) * (24 + Math.random() * 52), jy = -32 - Math.random() * 24, jz = Math.sin(a) * (24 + Math.random() * 52);
+        jg.position.set(jx, jy, jz); scene.add(jg);
+        const o = { name: 'BIOLUMINESCENT JELLYFISH', group: jg, x: jx, y: jy, z: jz, baseY: jy, phase: Math.random() * 6.28 };
+        jellyList.push(o); if (i === 0) scannableCreatures.push(o);
+      }
+
+      // Deep Cavern Bosses: Abyssal Kraken & Deep-Sea Leviathan
+      const krakenGroup = new THREE.Group();
+      const kMat = new THREE.MeshStandardMaterial({ color: 0x4c1d95, bumpMap: basaltTex.bumpMap, bumpScale: 0.2, roughness: 0.42 });
+      const kDome = new THREE.Mesh(new THREE.SphereGeometry(4.4, 14, 12), kMat); kDome.scale.set(1, 1.35, 1); kDome.position.y = 2.2;
+      const kEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.62, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf59e0b })); kEyeL.position.set(-1.9, 1.8, 3.6);
+      const kEyeR = kEyeL.clone(); kEyeR.position.x = 1.9;
+      krakenGroup.add(kDome, kEyeL, kEyeR);
+      const krakenTents = [];
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const bp = new THREE.Group(); bp.position.set(Math.cos(a) * 2.8, -0.8, Math.sin(a) * 2.8); bp.rotation.y = -a;
+        const joints = []; let par = bp;
+        for (let s = 0; s < 3; s++) {
+          const j = new THREE.Group(); j.position.x = s === 0 ? 0 : 3.4;
+          const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.62 - s * 0.16, 0.8 - s * 0.18, 3.6, 8).rotateZ(Math.PI / 2), kMat);
+          seg.position.x = 1.7; j.add(seg); par.add(j); par = j; joints.push(j);
+        }
+        krakenGroup.add(bp); krakenTents.push({ joints, phase: i * 0.8 });
+      }
+      krakenGroup.position.set(-44, -48, -32); scene.add(krakenGroup);
+      const kraken = { name: 'ABYSSAL KRAKEN', group: krakenGroup, tents: krakenTents, x: -44, y: -48, z: -32, stun: 0, r: 10 };
+      monsters.push(kraken); scannableCreatures.push(kraken);
+
+      const levMat = new THREE.MeshStandardMaterial({ color: 0x115e59, emissive: 0x0d9488, emissiveIntensity: 0.28, metalness: 0.45, roughness: 0.35 });
+      const levSegs = [];
+      for (let i = 0; i < 12; i++) {
+        const r = i === 0 ? 2.1 : Math.max(0.55, 1.8 - i * 0.1);
+        const sg = new THREE.Group();
+        sg.add(new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), levMat));
+        const rd = new THREE.Mesh(new THREE.ConeGeometry(r * 0.35, r * 1.2, 4), levMat); rd.position.y = r * 0.85; sg.add(rd);
+        if (i === 0) {
+          const eL = new THREE.Mesh(new THREE.SphereGeometry(0.34, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfacc15 })); eL.position.set(-1.0, 0.38, 1.4);
+          const eR = eL.clone(); eR.position.x = 1.0; sg.add(eL, eR);
+        }
+        scene.add(sg); levSegs.push(sg);
+      }
+      const leviathan = { name: 'DEEP-SEA LEVIATHAN', group: levSegs[0], segs: levSegs, x: 0, y: -52, z: 60, angle: 0, stun: 0, r: 8.5 };
+      monsters.push(leviathan); scannableCreatures.push(leviathan);
+
+      // =======================================================================
+      //  7. Collectibles (Golden Buoys & Abyssal Crystals) + Particles
+      // =======================================================================
+      const collectibles = [];
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.5, metalness: 0.85, roughness: 0.18 });
+      const cyanCrysMat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 0.7, metalness: 0.5, roughness: 0.15 });
+
+      for (let i = 0; i < 18; i++) {
+        const isSurface = i < 6;
+        const isCavern = i >= 12;
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), isCavern ? cyanCrysMat : goldMat));
+        g.add(new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.16, 8, 18), isCavern ? cyanCrysMat : goldMat));
+        const a = (i / 18) * Math.PI * 2 + 0.2;
+        const r = isCavern ? (22 + Math.random() * 44) : (26 + Math.random() * 64);
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const y = isSurface ? 0.6 : (isCavern ? (-38 - Math.random() * 20) : (-8 - Math.random() * 14));
+        g.position.set(x, y, z); scene.add(g);
+        collectibles.push({ group: g, x, y, z, isSurface, active: true, respawn: 0 });
+      }
+
+      const playerTorpedoes = [];
+      const fxParticles = [];
+      const pGeo = new THREE.SphereGeometry(0.32, 6, 6);
+
+      function spawnBurst(x, y, z, color, count = 14, speed = 16) {
+        const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 });
+        for (let i = 0; i < count; i++) {
+          const m = new THREE.Mesh(pGeo, mat);
+          m.position.set(x, y, z); scene.add(m);
+          fxParticles.push({
+            mesh: m,
+            vx: (Math.random() - 0.5) * speed,
+            vy: (Math.random() - 0.5) * speed + 2,
+            vz: (Math.random() - 0.5) * speed,
+            life: 0.55 + Math.random() * 0.35
+          });
+        }
+      }
+
+      // =======================================================================
+      //  8. State, Controls, Weapon Fire & AI Auto-Pilot
+      // =======================================================================
+      const state = {
+        running: false,
+        aiMode: true,
+        camMode: 0, // 0: Chase, 1: Cockpit Glass, 2: Orbit
+        score: 0,
+        hp: 100,
+        maxHp: 100,
+        outOfCombatTimer: 0,
+        enemiesDown: 0,
+        fireCd: 0,
+        shake: 0,
+        vignetteAlpha: 0,
+        orbitAngle: 0,
+        aiPhaseTimer: 0
+      };
+
+      const sub = { x: 0, y: -1.5, z: 26, angle: Math.PI, speed: 0, vy: 0 };
+      const keys = {};
+      const holdBtn = { up: false, down: false };
+
+      function showToast(text) {
+        toastText.textContent = text;
+        eventToast.classList.remove('hidden');
+        eventToast.classList.remove('toast-pop');
+        void eventToast.offsetWidth;
+        eventToast.classList.add('toast-pop');
+      }
+
+      function firePlayerTorpedo(targetPos = null) {
+        if (state.fireCd > 0) return;
+        state.fireCd = 0.34;
+        Sound.playPlayerTorpedo();
+
+        const sx = sub.x + Math.sin(sub.angle) * 3.8;
+        const sy = sub.y - 0.2;
+        const sz = sub.z + Math.cos(sub.angle) * 3.8;
+        let vx = Math.sin(sub.angle) * 58, vy = sub.vy * 0.4, vz = Math.cos(sub.angle) * 58;
+
+        if (targetPos) {
+          const dx = targetPos.x - sx, dy = targetPos.y - sy, dz = targetPos.z - sz;
+          const d = Math.hypot(dx, dy, dz) || 1;
+          vx = (dx / d) * 62; vy = (dy / d) * 62; vz = (dz / d) * 62;
+        }
+
+        const tg = new THREE.Group();
+        tg.add(new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a })));
+        tg.add(new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.12, 6, 14), new THREE.MeshBasicMaterial({ color: 0x38bdf8 })));
+        tg.position.set(sx, sy, sz); scene.add(tg);
+        playerTorpedoes.push({ group: tg, vx, vy, vz, life: 2.2 });
+      }
+
+      function damagePlayer(amt) {
+        state.hp = Math.max(0, state.hp - amt);
+        state.outOfCombatTimer = 0;
+        state.shake = 0.9;
+        state.vignetteAlpha = 0.85;
+        Sound.playImpact();
+        spawnBurst(sub.x, sub.y, sub.z, 0xef4444, 10, 12);
+        if (state.hp <= 0) {
+          state.hp = 100;
+          sub.x = 0; sub.y = -2; sub.z = 26; sub.speed = 0;
+          showToast('⚠ HULL EMERGENCY REPAIR — RESURFACING!');
+        }
+      }
+
+      window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'Tab') { e.preventDefault(); toggleMode(); }
+        if (e.code === 'KeyC') toggleCam();
+        if (e.code === 'Space' && state.running && !state.aiMode) { e.preventDefault(); Sound.init(); firePlayerTorpedo(); }
+      });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+      renderer.domElement.addEventListener('mousedown', (e) => {
+        if (e.button === 0 && state.running && !state.aiMode) { Sound.init(); firePlayerTorpedo(); }
+      });
+
+      function bindHold(el, prop) {
+        el.addEventListener('mousedown', () => { holdBtn[prop] = true; });
+        el.addEventListener('mouseup', () => { holdBtn[prop] = false; });
+        el.addEventListener('mouseleave', () => { holdBtn[prop] = false; });
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); holdBtn[prop] = true; }, { passive: false });
+        el.addEventListener('touchend', () => { holdBtn[prop] = false; });
+      }
+      bindHold(btnSurface, 'up');
+      bindHold(btnDive, 'down');
+
+      function updateModeUI() {
+        modeLabel.textContent = state.aiMode ? '🤖 AI AUTO-PILOT [TAB]' : '🎮 MANUAL [TAB]';
+        modeDot.className = state.aiMode ? 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse' : 'w-2 h-2 rounded-full bg-sky-400';
+        const camNames = ['CHASE', 'COCKPIT', 'ORBIT'];
+        btnCam.textContent = `🎥 CAM [C]: ${camNames[state.camMode]}`;
+      }
+      function toggleMode() { state.aiMode = !state.aiMode; updateModeUI(); }
+      function toggleCam() { state.camMode = (state.camMode + 1) % 3; updateModeUI(); }
+
+      btnMode.addEventListener('click', () => { Sound.init(); toggleMode(); });
+      btnCam.addEventListener('click', () => toggleCam());
+      btnMute.addEventListener('click', () => { Sound.init(); Sound.toggleMute(); });
+
+      function startGame(aiMode) {
+        Sound.init();
+        state.running = true;
+        state.aiMode = aiMode;
+        startOverlay.classList.add('opacity-0', 'pointer-events-none');
+        updateModeUI();
+      }
+      btnStartAI.addEventListener('click', () => startGame(true));
+      btnStartManual.addEventListener('click', () => startGame(false));
+
+      // Smart AI Auto-Pilot: Explores all depths, evades torpedoes, shoots Rogue Pilots
+      function getAIControls(dt) {
+        state.aiPhaseTimer += dt;
+        // Cycle target depth between Surface (-2), Mid Reef (-18), and Underground Cavern (-46)
+        const cycle = Math.floor(state.aiPhaseTimer / 16) % 3;
+        let targetY = cycle === 0 ? -4 : (cycle === 1 ? -18 : -46);
+
+        // Evade incoming enemy torpedoes
+        let evadeSteer = 0, evadeVert = 0;
+        for (const et of enemyTorpedoes) {
+          const d = Math.hypot(et.group.position.x - sub.x, et.group.position.y - sub.y, et.group.position.z - sub.z);
+          if (d < 24) {
+            evadeSteer = 1; evadeVert = sub.y > et.group.position.y ? 1 : -1;
+            break;
+          }
+        }
+
+        // Target nearest alive enemy pilot within 52m
+        let nearEnemy = null, nearEDist = Infinity;
+        for (const e of enemySubs) {
+          if (!e.alive) continue;
+          const d = Math.hypot(e.x - sub.x, e.y - sub.y, e.z - sub.z);
+          if (d < nearEDist) { nearEDist = d; nearEnemy = e; }
+        }
+        if (nearEnemy && nearEDist < 52 && state.fireCd <= 0) {
+          firePlayerTorpedo({ x: nearEnemy.x, y: nearEnemy.y, z: nearEnemy.z });
+        }
+
+        // Target nearest active collectible
+        let target = null, bestD = Infinity;
+        for (const c of collectibles) {
+          if (!c.active) continue;
+          const d = Math.hypot(c.x - sub.x, (c.y - targetY) * 1.4, c.z - sub.z);
+          if (d < bestD) { bestD = d; target = c; }
+        }
+
+        let desiredA = target ? Math.atan2(target.x - sub.x, target.z - sub.z) : sub.angle + 0.05;
+        if (target) targetY = target.y;
+
+        // Avoid islands near surface
+        if (sub.y > -6) {
+          for (const isl of islands) {
+            const d = Math.hypot(sub.x - isl.x, sub.z - isl.z);
+            if (d < isl.r + 12) { desiredA = Math.atan2(sub.x - isl.x, sub.z - isl.z); break; }
+          }
+        }
+
+        let diff = desiredA - sub.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        return {
+          throttle: 0.9,
+          steer: evadeSteer || Math.max(-1, Math.min(1, diff * 2.0)),
+          vert: evadeVert || Math.max(-1, Math.min(1, (targetY - sub.y) * 0.22)),
+          boost: nearEDist < 36 || bestD > 50
+        };
+      }
+
+      // =======================================================================
+      //  9. Main 60 FPS Animation Loop
+      // =======================================================================
+      let lastTime = performance.now();
+      const camPos = new THREE.Vector3(0, 6, 44);
+      const camLook = new THREE.Vector3(0, -1, 26);
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        const t = now * 0.001;
+        lastTime = now;
+
+        if (state.fireCd > 0) state.fireCd = Math.max(0, state.fireCd - dt);
+        if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 2.5);
+        if (state.vignetteAlpha > 0) {
+          state.vignetteAlpha = Math.max(0, state.vignetteAlpha - dt * 2.4);
+          damageVignette.style.opacity = state.vignetteAlpha.toFixed(2);
+        }
+
+        // Hull auto-regeneration when out of combat for 6s
+        if (state.running && state.hp < state.maxHp) {
+          state.outOfCombatTimer += dt;
+          if (state.outOfCombatTimer >= 6.0) {
+            state.hp = Math.min(state.maxHp, state.hp + 4.5 * dt);
+          }
+        }
+
+        // Animate ocean surface & scrolling caustics
+        const wPos = waterGeo.attributes.position;
+        for (let i = 0; i < wPos.count; i++) {
+          wPos.setY(i, getWaveHeight(wPos.getX(i), wPos.getZ(i), t));
+        }
+        wPos.needsUpdate = true;
+        waterGeo.computeVertexNormals();
+        causticTex.offset.x = (t * 0.03) % 1;
+        causticTex.offset.y = (t * 0.02) % 1;
+
+        clouds.forEach((c) => { c.position.x += dt * 1.2; if (c.position.x > 180) c.position.x = -180; });
+        seagulls.forEach((sg) => {
+          sg.angle += dt * 0.35;
+          sg.group.position.set(Math.cos(sg.angle) * sg.radius, sg.y, Math.sin(sg.angle) * sg.radius);
+          sg.group.rotation.y = -sg.angle;
+          const flap = Math.sin(t * 7 + sg.phase) * 0.45;
+          sg.wL.rotation.z = flap; sg.wR.rotation.z = -flap;
+        });
+        kelpList.forEach((k) => { k.mesh.rotation.z = Math.sin(t * 1.5 + k.phase) * 0.22; });
+
+        // Submarine Controls
+        let throttle = 0, steer = 0, vert = 0, boost = false;
+        if (state.running) {
+          if (state.aiMode) {
+            const ai = getAIControls(dt);
+            throttle = ai.throttle; steer = ai.steer; vert = ai.vert; boost = ai.boost;
+          } else {
+            if (keys['KeyW'] || keys['ArrowUp']) throttle += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) throttle -= 0.7;
+            if (keys['KeyA'] || keys['ArrowLeft']) steer += 1;
+            if (keys['KeyD'] || keys['ArrowRight']) steer -= 1;
+            if (keys['KeyE'] || holdBtn.up) vert += 1;
+            if (keys['KeyQ'] || holdBtn.down) vert -= 1;
+            boost = Boolean(keys['ShiftLeft'] || keys['ShiftRight']) && throttle > 0;
+          }
+        } else {
+          const ai = getAIControls(dt);
+          throttle = 0.65; steer = ai.steer; vert = ai.vert * 0.5;
+        }
+
+        // Update live Keycap Glow Indicators
+        kc.ws.classList.toggle('active', Boolean(keys['KeyW'] || keys['KeyS'] || keys['ArrowUp'] || keys['ArrowDown']));
+        kc.ad.classList.toggle('active', Boolean(keys['KeyA'] || keys['KeyD'] || keys['ArrowLeft'] || keys['ArrowRight']));
+        kc.e.classList.toggle('active', Boolean(keys['KeyE'] || holdBtn.up));
+        kc.q.classList.toggle('active', Boolean(keys['KeyQ'] || holdBtn.down));
+        kc.fire.classList.toggle('active', Boolean(keys['Space']) || state.fireCd > 0.22);
+        kc.shift.classList.toggle('active', Boolean(keys['ShiftLeft'] || keys['ShiftRight']));
+        kc.c.classList.toggle('active', Boolean(keys['KeyC']));
+        kc.tab.classList.toggle('active', Boolean(keys['Tab']));
+
+        // Submarine Physics
+        const maxSpd = boost ? 26 : 16.5;
+        if (throttle !== 0) sub.speed += throttle * (boost ? 22 : 12) * dt;
+        else sub.speed *= Math.pow(0.35, dt);
+        sub.speed = Math.max(-7, Math.min(maxSpd, sub.speed));
+
+        sub.angle += steer * 1.65 * dt;
+        sub.x += Math.sin(sub.angle) * sub.speed * dt;
+        sub.z += Math.cos(sub.angle) * sub.speed * dt;
+
+        sub.vy += (vert * (boost ? 14 : 9.5) - sub.vy) * Math.min(1, dt * 6);
+        sub.y = Math.max(-64, Math.min(0.2, sub.y + sub.vy * dt));
+
+        // Keep inside outer world radius
+        if (Math.hypot(sub.x, sub.z) > 135) sub.angle = Math.atan2(-sub.x, -sub.z);
+
+        // Island collision near surface
+        if (sub.y > -5) {
+          for (const isl of islands) {
+            const dx = sub.x - isl.x, dz = sub.z - isl.z, d = Math.hypot(dx, dz);
+            if (d < isl.r) {
+              sub.x = isl.x + (dx / (d || 1)) * isl.r;
+              sub.z = isl.z + (dz / (d || 1)) * isl.r;
+              sub.speed *= 0.4;
+            }
+          }
+        }
+
+        // Apply transforms & articulated parts to Submarine
+        const waveY = getWaveHeight(sub.x, sub.z, t);
+        const displayY = sub.y > -0.4 ? Math.max(sub.y, waveY - 0.15) : sub.y;
+        subGroup.position.set(sub.x, displayY, sub.z);
+        subGroup.rotation.y = sub.angle;
+        subGroup.rotation.x = -sub.vy * 0.025;
+        subGroup.rotation.z = -steer * 0.14;
+        rudderPivot.rotation.y = -steer * 0.45;
+        divePlaneL.rotation.x = vert * 0.42;
+        divePlaneR.rotation.x = vert * 0.42;
+        radarMast.rotation.y += dt * 2.2;
+        propA.rotation.z += (4 + Math.abs(sub.speed) * 0.8) * dt;
+        propB.rotation.z -= (4 + Math.abs(sub.speed) * 0.8) * dt;
+        const blink = Math.sin(t * 6) > 0;
+        strobeL.visible = blink; strobeR.visible = !blink;
+
+        // Depth-reactive Atmosphere & Headlights
+        const depthAbs = Math.max(0, -sub.y);
+        const depthFactor = Math.min(1, depthAbs / 55);
+        headLight.intensity = 0.25 + depthFactor * 2.8;
+        coneMat.opacity = 0.02 + depthFactor * 0.12;
+        depthOverlay.style.opacity = sub.y < -1.5 ? (0.35 + depthFactor * 0.55).toFixed(2) : '0';
+
+        if (sub.y >= -1.5) {
+          scene.fog.color.setHex(0x7fd2f2); scene.fog.density = 0.0034;
+          scene.background.setHex(0x63c5ee);
+          zoneIcon.textContent = '☀️'; zoneName.textContent = 'SURFACE OCEAN';
+        } else if (sub.y >= -24) {
+          scene.fog.color.setHex(0x0c4a6e); scene.fog.density = 0.011;
+          scene.background.setHex(0x0c4a6e);
+          zoneIcon.textContent = '🪸'; zoneName.textContent = 'CORAL REEF';
+        } else {
+          scene.fog.color.setHex(0x031120); scene.fog.density = 0.016;
+          scene.background.setHex(0x031120);
+          zoneIcon.textContent = '🌋'; zoneName.textContent = 'UNDERGROUND CAVERN';
+        }
+
+        // Update 4 Rogue Enemy Pilot Mini-Subs
+        let activeEnemies = 0;
+        let lockedEnemy = null;
+        enemySubs.forEach((e) => {
+          if (!e.alive) {
+            e.respawnTimer -= dt;
+            if (e.respawnTimer <= 0) {
+              e.alive = true; e.hp = e.maxHp;
+              e.angle = Math.random() * Math.PI * 2;
+              e.x = Math.cos(e.angle) * e.patrolR;
+              e.z = Math.sin(e.angle) * e.patrolR;
+              e.y = e.baseY;
+              e.group.visible = true;
+              updateHealthSprite(e.hpHud, e.hp, e.maxHp);
+            }
+            return;
+          }
+          activeEnemies++;
+          const dx = sub.x - e.x, dy = sub.y - e.y, dz = sub.z - e.z;
+          const dist = Math.hypot(dx, dy, dz);
+          e.lockedOn = dist < 55 && state.running;
+
+          if (e.lockedOn) {
+            lockedEnemy = { enemy: e, dist };
+            const targetA = Math.atan2(dx, dz);
+            let diff = targetA - e.angle;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            e.angle += diff * Math.min(1, dt * 3.5);
+            e.y += Math.max(-6, Math.min(6, dy)) * dt * 0.5;
+            e.y = Math.max(e.minY, Math.min(e.maxY, e.y));
+            if (dist > 22) {
+              e.x += Math.sin(e.angle) * 7.5 * dt;
+              e.z += Math.cos(e.angle) * 7.5 * dt;
+            }
+            e.spotMat.opacity = 0.22 + Math.sin(t * 14) * 0.1;
+
+            // Fire dodgable Micro-Torpedo every ~3.2s
+            e.fireCd -= dt;
+            if (e.fireCd <= 0) {
+              e.fireCd = 3.2;
+              Sound.playEnemyTorpedo();
+              const tg = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff2a55 }));
+              const sx = e.x + Math.sin(e.angle) * 2.4, sz = e.z + Math.cos(e.angle) * 2.4;
+              tg.position.set(sx, e.y, sz); scene.add(tg);
+              const d = Math.hypot(sub.x - sx, sub.y - e.y, sub.z - sz) || 1;
+              enemyTorpedoes.push({
+                mesh: tg,
+                vx: ((sub.x - sx) / d) * 28,
+                vy: ((sub.y - e.y) / d) * 28,
+                vz: ((sub.z - sz) / d) * 28,
+                life: 3.4
+              });
+            }
+          } else {
+            e.spotMat.opacity = 0.1;
+            const pAngle = Math.atan2(e.z, e.x) + dt * 0.22;
+            const tx = Math.cos(pAngle) * e.patrolR, tz = Math.sin(pAngle) * e.patrolR;
+            e.angle = Math.atan2(tx - e.x, tz - e.z);
+            e.x += Math.sin(e.angle) * 7.2 * dt;
+            e.z += Math.cos(e.angle) * 7.2 * dt;
+            e.y = e.baseY + Math.sin(t * 1.4 + e.id) * 1.5;
+          }
+          e.group.position.set(e.x, e.y, e.z);
+          e.group.rotation.y = e.angle;
+        });
+
+        // Update Enemy Micro-Torpedoes
+        for (let i = enemyTorpedoes.length - 1; i >= 0; i--) {
+          const et = enemyTorpedoes[i];
+          et.mesh.position.x += et.vx * dt;
+          et.mesh.position.y += et.vy * dt;
+          et.mesh.position.z += et.vz * dt;
+          et.life -= dt;
+          const dSub = Math.hypot(et.mesh.position.x - sub.x, et.mesh.position.y - sub.y, et.mesh.position.z - sub.z);
+          if (dSub < 3.0) {
+            damagePlayer(12);
+            scene.remove(et.mesh); enemyTorpedoes.splice(i, 1);
+            continue;
+          }
+          if (et.life <= 0) { scene.remove(et.mesh); enemyTorpedoes.splice(i, 1); }
+        }
+
+        // Update Player Sonic Torpedoes
+        for (let i = playerTorpedoes.length - 1; i >= 0; i--) {
+          const pt = playerTorpedoes[i];
+          pt.group.position.x += pt.vx * dt;
+          pt.group.position.y += pt.vy * dt;
+          pt.group.position.z += pt.vz * dt;
+          pt.group.rotation.z += dt * 10;
+          pt.life -= dt;
+          let hit = false;
+
+          // Check hit on Rogue Enemy Pilot Mini-Subs
+          for (const e of enemySubs) {
+            if (!e.alive) continue;
+            const d = Math.hypot(pt.group.position.x - e.x, pt.group.position.y - e.y, pt.group.position.z - e.z);
+            if (d < 3.6) {
+              hit = true;
+              e.hp--;
+              updateHealthSprite(e.hpHud, e.hp, e.maxHp);
+              if (e.hp <= 0) {
+                e.alive = false; e.respawnTimer = 18.0; e.group.visible = false;
+                state.enemiesDown++;
+                state.score += 250;
+                Sound.playExplosion();
+                spawnBurst(e.x, e.y, e.z, 0xf97316, 20, 22);
+                spawnBurst(e.x, e.y, e.z, 0x7dd3fc, 12, 16);
+                showToast('💥 ENEMY PILOT DOWN! +250');
+              } else {
+                Sound.playImpact();
+                spawnBurst(e.x, e.y, e.z, 0xfbbf24, 10, 14);
+              }
+              break;
+            }
+          }
+
+          // Check hit on Deep-Sea Boss Monsters (stun + bonus)
+          if (!hit) {
+            for (const m of monsters) {
+              const d = Math.hypot(pt.group.position.x - m.x, pt.group.position.y - m.y, pt.group.position.z - m.z);
+              if (d < m.r + 2.5) {
+                hit = true; m.stun = 2.6; state.score += 150;
+                Sound.playExplosion();
+                spawnBurst(m.x, m.y, m.z, 0x38bdf8, 14, 18);
+                showToast(`⚡ ${m.name} STUNNED! +150`);
+                break;
+              }
+            }
+          }
+
+          if (hit || pt.life <= 0) { scene.remove(pt.group); playerTorpedoes.splice(i, 1); }
+        }
+
+        // Update Marine Life Animations
+        sharks.forEach((s) => {
+          s.angle += s.spd * dt;
+          s.x = Math.cos(s.angle) * s.r; s.z = Math.sin(s.angle) * s.r;
+          s.group.position.set(s.x, s.y + Math.sin(t * 1.4 + s.phase) * 0.8, s.z);
+          s.group.rotation.y = -s.angle + Math.sin(t * 4.5 + s.phase) * 0.05;
+          s.tailPivot.rotation.y = Math.sin(t * 5.8 + s.phase) * 0.42;
+        });
+
+        blueWhale.angle += blueWhale.spd * dt;
+        blueWhale.x = Math.cos(blueWhale.angle) * blueWhale.r; blueWhale.z = Math.sin(blueWhale.angle) * blueWhale.r;
+        blueWhale.group.position.set(blueWhale.x, blueWhale.y + Math.sin(t * 0.7) * 1.6, blueWhale.z);
+        blueWhale.group.rotation.y = -blueWhale.angle;
+        blueWhale.flukePivot.rotation.x = Math.sin(t * 1.8) * 0.34;
+
+        podAngle += dt * 0.25;
+        dolphins.forEach((d) => {
+          const a = podAngle - d.offA;
+          d.x = Math.cos(a) * (36 + d.offR); d.z = Math.sin(a) * (36 + d.offR);
+          d.y = -2.1 + Math.sin(t * 2.8 + d.phase) * 1.1;
+          d.group.position.set(d.x, d.y, d.z); d.group.rotation.y = -a;
+          d.flukePivot.rotation.x = Math.sin(t * 7 + d.phase) * 0.42;
+        });
+
+        tunaList.forEach((f) => {
+          f.angle += f.spd * dt; f.x = Math.cos(f.angle) * f.r; f.z = Math.sin(f.angle) * f.r;
+          f.group.position.set(f.x, f.y + Math.sin(t * 2.4 + f.phase) * 0.5, f.z);
+          f.group.rotation.y = -f.angle; f.tail.rotation.y = Math.sin(t * 14 + f.phase) * 0.45;
+        });
+        barracudas.forEach((b) => {
+          b.angle += b.spd * dt; b.x = Math.cos(b.angle) * b.r; b.z = Math.sin(b.angle) * b.r;
+          b.group.position.set(b.x, b.y + Math.sin(t * 1.8 + b.phase) * 0.5, b.z);
+          b.group.rotation.y = -b.angle; b.tail.rotation.y = Math.sin(t * 11 + b.phase) * 0.38;
+        });
+        reefFish.forEach((rf) => {
+          rf.angle += rf.spd * dt; rf.x = Math.cos(rf.angle) * rf.r; rf.z = Math.sin(rf.angle) * rf.r;
+          rf.group.position.set(rf.x, rf.y + Math.sin(t * 3 + rf.phase) * 0.55, rf.z);
+          rf.group.rotation.y = -rf.angle; rf.tail.rotation.y = Math.sin(t * 12 + rf.phase) * 0.42;
+        });
+        mantaList.forEach((m) => {
+          m.angle += m.spd * dt; m.x = Math.cos(m.angle) * m.r; m.z = Math.sin(m.angle) * m.r;
+          m.group.position.set(m.x, m.y + Math.sin(t + m.phase) * 0.8, m.z); m.group.rotation.y = -m.angle;
+          const fl = Math.sin(t * 2.6 + m.phase) * 0.32; m.wL.rotation.z = fl; m.wR.rotation.z = -fl;
+        });
+        turtleList.forEach((tu) => {
+          tu.angle += tu.spd * dt; tu.x = Math.cos(tu.angle) * tu.r; tu.z = Math.sin(tu.angle) * tu.r;
+          tu.group.position.set(tu.x, tu.y, tu.z); tu.group.rotation.y = -tu.angle;
+          tu.fL.rotation.z = 1.3 + Math.sin(t * 3.5) * 0.42; tu.fR.rotation.z = -1.3 - Math.sin(t * 3.5) * 0.42;
+        });
+        anglerList.forEach((an) => {
+          an.angle += an.spd * dt; an.x = Math.cos(an.angle) * an.r; an.z = Math.sin(an.angle) * an.r;
+          an.group.position.set(an.x, an.y + Math.sin(t * 1.5 + an.phase) * 0.9, an.z); an.group.rotation.y = -an.angle;
+        });
+        jellyList.forEach((j) => {
+          j.y = j.baseY + Math.sin(t * 1.5 + j.phase) * 1.8; j.group.position.y = j.y;
+          const sc = 1 + Math.sin(t * 2.8 + j.phase) * 0.1; j.group.scale.set(sc, 1 / sc, sc);
+        });
+
+        // Cavern Bosses
+        if (megalodon.stun > 0) {
+          megalodon.stun -= dt; megalodon.x += Math.sin(megalodon.angle) * -16 * dt; megalodon.z += Math.cos(megalodon.angle) * -16 * dt;
+        } else {
+          megalodon.patrol += dt * 0.24;
+          const tx = Math.cos(megalodon.patrol) * 48, tz = Math.sin(megalodon.patrol) * 48;
+          megalodon.angle = Math.atan2(tx - megalodon.x, tz - megalodon.z);
+          megalodon.x += Math.sin(megalodon.angle) * 13 * dt; megalodon.z += Math.cos(megalodon.angle) * 13 * dt;
+        }
+        megalodon.y = -38 + Math.sin(t * 1.4) * 3.5;
+        megalodon.group.position.set(megalodon.x, megalodon.y, megalodon.z);
+        megalodon.group.rotation.y = megalodon.angle; megalodon.tailPivot.rotation.y = Math.sin(t * 5.2) * 0.38;
+
+        if (kraken.stun > 0) kraken.stun -= dt;
+        kraken.y = -48 + Math.sin(t * 1.2) * 1.8; kraken.group.position.y = kraken.y; kraken.group.rotation.y += dt * 0.2;
+        kraken.tents.forEach((kt) => {
+          kt.joints.forEach((j, idx) => { j.rotation.z = Math.sin(t * 2.8 + kt.phase - idx * 0.7) * (0.28 + idx * 0.1); });
+        });
+
+        if (leviathan.stun > 0) leviathan.stun -= dt;
+        leviathan.angle += dt * (leviathan.stun > 0 ? 0.08 : 0.23);
+        leviathan.x = Math.cos(leviathan.angle) * 58; leviathan.z = Math.sin(leviathan.angle) * 58;
+        leviathan.segs.forEach((seg, idx) => {
+          const a = leviathan.angle - idx * 0.085;
+          seg.position.set(Math.cos(a) * 58 + Math.sin(t * 3 + idx * 0.45) * 1.4, -52 + Math.sin(t * 1.8 - idx * 0.35) * 4.5, Math.sin(a) * 58);
+        });
+
+        // Collectibles
+        collectibles.forEach((c) => {
+          if (!c.active) { c.respawn -= dt; if (c.respawn <= 0) { c.active = true; c.group.visible = true; } return; }
+          c.group.rotation.y += dt * 2.0;
+          if (c.isSurface) c.group.position.y = getWaveHeight(c.x, c.z, t) + 0.8;
+          if (Math.hypot(c.x - sub.x, c.y - sub.y, c.z - sub.z) < 5.5) {
+            c.active = false; c.respawn = 18; c.group.visible = false;
+            state.score += 100;
+            state.hp = Math.min(state.maxHp, state.hp + 15);
+            Sound.playChime();
+            spawnBurst(c.x, c.y, c.z, 0xfbbf24, 10, 12);
+            showToast('★ +100 RELIC & +15% HULL REPAIR!');
+          }
+        });
+
+        // Particles
+        for (let i = fxParticles.length - 1; i >= 0; i--) {
+          const p = fxParticles[i];
+          p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+          p.life -= dt; p.mesh.scale.setScalar(Math.max(0.01, p.life));
+          if (p.life <= 0) { scene.remove(p.mesh); fxParticles.splice(i, 1); }
+        }
+
+        // Live Marine & Hostile Scanner Update
+        if (lockedEnemy) {
+          scannerBox.classList.add('border-rose-500/80');
+          scannerIcon.textContent = '⚠';
+          scannerLabel.textContent = '⚠ PILOT LOCK';
+          scannerLabel.className = 'text-[9px] font-black tracking-widest text-rose-400 uppercase';
+          scannerText.textContent = `${lockedEnemy.enemy.name} — ${Math.round(lockedEnemy.dist)}m`;
+          scannerText.className = 'font-tech text-sm font-bold text-rose-200 tracking-wider leading-none';
+        } else {
+          scannerBox.classList.remove('border-rose-500/80');
+          scannerIcon.textContent = '🔍';
+          scannerLabel.textContent = 'LIVE MARINE SCANNER';
+          scannerLabel.className = 'text-[9px] font-bold tracking-widest text-cyan-300/75 uppercase';
+          let closest = null, bestD = Infinity;
+          for (const c of scannableCreatures) {
+            const d = Math.hypot(c.x - sub.x, c.y - sub.y, c.z - sub.z);
+            if (d < bestD) { bestD = d; closest = c; }
+          }
+          scannerText.textContent = (closest && bestD < 85) ? `${closest.name} — ${Math.round(bestD)}m` : 'SCANNING WATERS...';
+          scannerText.className = 'font-tech text-sm font-bold text-cyan-200 tracking-wider leading-none';
+        }
+
+        // Camera Modes (Chase / Cockpit Glass / Orbit)
+        if (state.camMode === 1) {
+          camera.position.set(sub.x + Math.sin(sub.angle) * 2.7, displayY + 0.35, sub.z + Math.cos(sub.angle) * 2.7);
+          camera.lookAt(sub.x + Math.sin(sub.angle) * 28, displayY + sub.vy * 0.4, sub.z + Math.cos(sub.angle) * 28);
+        } else if (state.camMode === 2) {
+          state.orbitAngle += dt * 0.28;
+          camPos.lerp(new THREE.Vector3(sub.x + Math.cos(state.orbitAngle) * 22, displayY + 7, sub.z + Math.sin(state.orbitAngle) * 22), Math.min(1, dt * 4));
+          camera.position.copy(camPos);
+          camLook.lerp(new THREE.Vector3(sub.x, displayY, sub.z), Math.min(1, dt * 6));
+          camera.lookAt(camLook);
+        } else {
+          const back = boost ? 19.5 : 15.5;
+          camPos.lerp(new THREE.Vector3(sub.x - Math.sin(sub.angle) * back, displayY + 5.2, sub.z - Math.cos(sub.angle) * back), Math.min(1, dt * 6.5));
+          camera.position.copy(camPos);
+          camLook.lerp(new THREE.Vector3(sub.x + Math.sin(sub.angle) * 7, displayY + 0.8, sub.z + Math.cos(sub.angle) * 7), Math.min(1, dt * 8));
+          camera.lookAt(camLook);
+        }
+        if (state.shake > 0) {
+          camera.position.x += (Math.random() - 0.5) * state.shake;
+          camera.position.y += (Math.random() - 0.5) * state.shake;
+        }
+
+        // Update HUD Readouts & Audio
+        hudScore.textContent = state.score.toLocaleString();
+        const hpPct = Math.round(state.hp);
+        hudHpText.textContent = `${hpPct}%`;
+        hudHpBar.style.width = `${hpPct}%`;
+        hudHpBar.className = hpPct > 40
+          ? 'h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-150'
+          : 'h-full bg-gradient-to-r from-rose-500 to-amber-500 transition-all duration-150';
+        hudEnemiesActive.textContent = activeEnemies;
+        hudEnemiesDown.textContent = state.enemiesDown;
+        hudDepth.textContent = `${Math.round(sub.y)}m`;
+        depthMarker.style.top = `${Math.min(94, Math.max(0, (-sub.y / 65) * 94))}%`;
+
+        sunLight.position.set(sub.x + 80, 120, sub.z + 65);
+        sunLight.target.position.set(sub.x, 0, sub.z);
+        Sound.update(dt, state.running, Math.min(1, Math.abs(sub.speed) / 22), sub.y < -1.5);
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      window.onload = function () {
+        updateModeUI();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
